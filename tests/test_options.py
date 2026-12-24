@@ -1298,6 +1298,60 @@ def test_missing_envvar_sequence(runner, envvar, expected):
     assert f"Error: Missing option {expected}." in result.output
 
 
+def test_show_envvar_error_hint_auto_prefix(runner):
+    """Error hints include the derived env var when auto_envvar_prefix is set."""
+
+    @click.command(context_settings={"auto_envvar_prefix": "MYAPP"})
+    @click.option("--port", type=int, required=True, show_envvar=True)
+    def cli(port):
+        click.echo(f"port={port}")
+
+    missing = runner.invoke(cli, [])
+    assert missing.exit_code == 2
+    assert "Error: Missing option '--port' (env var: 'MYAPP_PORT')." in missing.output
+
+    invalid = runner.invoke(cli, ["--port", "abc"])
+    assert invalid.exit_code == 2
+    assert (
+        "Error: Invalid value for '--port' (env var: 'MYAPP_PORT'):"
+        " 'abc' is not a valid integer."
+    ) in invalid.output
+
+
+def test_show_envvar_error_hint_auto_prefix_disabled_and_precedence(runner):
+    """allow_from_autoenv=False omits the hint; explicit envvar takes precedence."""
+    disabled = click.Option(
+        ["--port"], show_envvar=True, required=True, allow_from_autoenv=False
+    )
+    cli_disabled = click.Command(
+        "cli",
+        params=[disabled],
+        context_settings={"auto_envvar_prefix": "MYAPP"},
+    )
+    res_disabled = runner.invoke(cli_disabled, [])
+    assert res_disabled.exit_code == 2
+    assert "Error: Missing option '--port'." in res_disabled.output
+
+    explicit = click.Option(
+        ["--port"], envvar="CUSTOM_PORT", show_envvar=True, required=True
+    )
+    cli_explicit = click.Command(
+        "cli",
+        params=[explicit],
+        context_settings={"auto_envvar_prefix": "MYAPP"},
+    )
+    res_explicit = runner.invoke(cli_explicit, [])
+    assert res_explicit.exit_code == 2
+    assert (
+        "Error: Missing option '--port' (env var: 'CUSTOM_PORT')."
+        in res_explicit.output
+    )
+
+    # Passing ctx=None must not fail.
+    no_ctx = click.Option(["--port"], show_envvar=True, required=True)
+    assert no_ctx.get_error_hint(None) == "'--port'"
+
+
 def test_case_insensitive_choice(runner):
     @click.command()
     @click.option("--foo", type=click.Choice(["Orange", "Apple"], case_sensitive=False))
